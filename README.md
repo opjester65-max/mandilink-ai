@@ -6,6 +6,9 @@
 
 Urban food-desert logistics matchmaker for **Multan, Punjab, Pakistan** (`Asia/Karachi`), connecting smallholder growers like **Bibi Fatima (Chenab Community Garden)** directly with underserved corner stores like **Tariq Mehmood (Gulgasht Corner Store)**.
 
+**Live Web App:** [https://mandilinkai.vercel.app/](https://mandilinkai.vercel.app/)  
+**Google AI Studio Applet:** [https://ai.studio/apps/b4b3c900-df45-4727-8d42-a4aec680626d?fullscreenApplet=true](https://ai.studio/apps/b4b3c900-df45-4727-8d42-a4aec680626d?fullscreenApplet=true)
+
 ---
 
 ## 1. The Problem
