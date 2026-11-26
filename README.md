@@ -105,20 +105,6 @@ Only `.env.example` (variable names only, zero values or secrets) is tracked in 
 
 ---
 
-## 7. Existed Before This Hackathon / Added During It
-
-### Existed before this hackathon
-- [ ] ________________________________________________
-- [ ] ________________________________________________
-- [ ] ________________________________________________
-
-### Added during this hackathon
-- [ ] ________________________________________________
-- [ ] ________________________________________________
-- [ ] ________________________________________________
-
----
-
 ## License
 
 Licensed under the [MIT License](./LICENSE).
