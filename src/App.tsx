@@ -14,8 +14,12 @@ import EvidenceDeskPage from '../app/proof/page';
 import { sandboxRepository } from '../lib/repositories/marketRepository';
 import { Agent } from '../lib/contracts';
 import { FIXTURE_IDS } from '../lib/fixtures';
-import { RetryPanel } from '../components/shared/RetryPanel';
-import { checkLiveDatabaseCredentials } from '../lib/repositories/livePostgresRepository';
+import {
+  getActiveScenario,
+  getDynamicMarketDates,
+  resetScenarioEngine,
+  subscribeScenario,
+} from '../lib/simulation/scenarioEngine';
 import {
   getSessionTelemetry,
   resetSessionTelemetry,
@@ -28,7 +32,7 @@ export default function App() {
   const [activeTradeId, setActiveTradeId] = useState<string | undefined>(undefined);
   const [mode, setMode] = useState<'sandbox' | 'live'>('sandbox');
   const [currentUser, setCurrentUser] = useState<Agent>(sandboxRepository.getCurrentUserAgent());
-  const [liveError, setLiveError] = useState<any | null>(null);
+  const [scenario, setScenario] = useState(() => getActiveScenario());
 
   // Judge Quick-Tour & Gemini Specs Modal state
   const [activeTourStep, setActiveTourStep] = useState<JudgeTourStep>(1);
@@ -42,9 +46,16 @@ export default function App() {
 
   useEffect(() => {
     setTelemetry(getSessionTelemetry());
-    return subscribeSessionTelemetry(() => {
+    const unsubTelemetry = subscribeSessionTelemetry(() => {
       setTelemetry(getSessionTelemetry());
     });
+    const unsubScenario = subscribeScenario(() => {
+      setScenario(getActiveScenario());
+    });
+    return () => {
+      unsubTelemetry();
+      unsubScenario();
+    };
   }, []);
 
   // Sync current user persona across all tabs
@@ -59,25 +70,38 @@ export default function App() {
 
   const handleToggleMode = (newMode: 'sandbox' | 'live') => {
     setMode(newMode);
-    if (newMode === 'live') {
-      const creds = checkLiveDatabaseCredentials();
-      if (!creds.isConfigured) {
-        setLiveError(creds.error);
-      } else {
-        setLiveError(null);
-      }
-    } else {
-      setLiveError(null);
+  };
+
+  const handleCycleScenario = () => {
+    const nextIdx = ((scenario.index % 6) + 1) as 1 | 2 | 3 | 4 | 5 | 6;
+    sandboxRepository.loadScenario(nextIdx);
+    const active = getActiveScenario();
+    const todayIso = getDynamicMarketDates()[0].date;
+    const { tradeId } = sandboxRepository.createTrade(
+      active.listingId,
+      active.storeId,
+      currentUser.id,
+      todayIso
+    );
+    setActiveTradeId(tradeId);
+    if (currentTab === 'market') {
+      setMarketHighlightSignal((n) => n + 1);
+    } else if (currentTab === 'grow') {
+      setGrowHighlightSignal((n) => n + 1);
+    } else if (currentTab === 'trades') {
+      setTradeHighlightSignal((n) => n + 1);
     }
   };
 
   const handleResetSandbox = () => {
+    resetScenarioEngine();
     sandboxRepository.reset();
     resetSessionTelemetry();
     setCurrentUser(sandboxRepository.getCurrentUserAgent());
     setActiveTradeId(undefined);
+    setActiveTourStep(1);
     setTelemetry(getSessionTelemetry());
-    window.location.reload();
+    setMarketHighlightSignal((n) => n + 1);
   };
 
   const handleOpenTrade = (tradeId: string) => {
@@ -109,15 +133,18 @@ export default function App() {
       setCurrentTab('grow');
       setGrowHighlightSignal((n) => n + 1);
     } else if (step === 3) {
-      const market = sandboxRepository.getMarketData('tomato', '2026-10-31');
-      if (market.trades.length > 0) {
-        setActiveTradeId(market.trades[0].id);
+      const currentScenario = getActiveScenario();
+      const todayIso = getDynamicMarketDates()[0].date;
+      const market = sandboxRepository.getMarketData(currentScenario.produce, todayIso);
+      const matchingTrade = market.trades.find((t) => t.listingId === currentScenario.listingId);
+      if (matchingTrade) {
+        setActiveTradeId(matchingTrade.id);
       } else {
         const { tradeId } = sandboxRepository.createTrade(
-          FIXTURE_IDS.listingChenabTomato,
-          FIXTURE_IDS.storeGulgasht,
+          currentScenario.listingId,
+          currentScenario.storeId,
           currentUser.id,
-          '2026-10-31'
+          todayIso
         );
         setActiveTradeId(tradeId);
       }
@@ -145,63 +172,56 @@ export default function App() {
           setTelemetry(getSessionTelemetry());
           setIsSpecsModalOpen(true);
         }}
-        activeTradeCount={sandboxRepository.getMarketData('tomato').trades.length}
+        activeTradeCount={sandboxRepository.getMarketData(scenario.produce).trades.length}
+        hasLiveGemini={telemetry.totalLiveCalls > 0}
       />
 
       {/* Main Content Viewport */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5">
-        {mode === 'live' && liveError ? (
-          <div className="max-w-3xl mx-auto py-8">
-            <RetryPanel
-              error={liveError}
-              onRetry={() => handleToggleMode('live')}
-              onSwitchToSandbox={() => handleToggleMode('sandbox')}
-            />
-          </div>
-        ) : (
-          <>
-            {/* Guided Hackathon Judge Quick-Tour Bar */}
-            <JudgeQuickTour
-              activeStep={activeTourStep}
-              isDismissed={tourDismissed}
-              onSelectStep={handleSelectTourStep}
-              onDismiss={() => setTourDismissed(true)}
-              onRestore={() => setTourDismissed(false)}
-            />
+        {/* Guided Hackathon Judge Quick-Tour Bar */}
+        <JudgeQuickTour
+          activeStep={activeTourStep}
+          isDismissed={tourDismissed}
+          onSelectStep={handleSelectTourStep}
+          onDismiss={() => setTourDismissed(true)}
+          onRestore={() => setTourDismissed(false)}
+          scenarioIndex={scenario.index}
+          scenarioLabel={scenario.shortLabel}
+          onCycleScenario={handleCycleScenario}
+          onResetDemo={handleResetSandbox}
+        />
 
-            {currentTab === 'market' && (
-              <MarketBoardPage
-                onNavigateTab={handleSelectTab}
-                onOpenTrade={handleOpenTrade}
-                tourHighlightSignal={marketHighlightSignal}
-              />
-            )}
+        {currentTab === 'market' && (
+          <MarketBoardPage
+            onNavigateTab={handleSelectTab}
+            onOpenTrade={handleOpenTrade}
+            tourHighlightSignal={marketHighlightSignal}
+          />
+        )}
 
-            {currentTab === 'grow' && (
-              <GrowerDeskPage
-                onNavigateTab={handleSelectTab}
-                tourHighlightSignal={growHighlightSignal}
-                currentUser={currentUser}
-              />
-            )}
+        {currentTab === 'grow' && (
+          <GrowerDeskPage
+            onNavigateTab={handleSelectTab}
+            tourHighlightSignal={growHighlightSignal}
+            currentUser={currentUser}
+          />
+        )}
 
-            {currentTab === 'trades' && (
-              <TradeRoomPage
-                tradeId={activeTradeId}
-                onBackToMarket={() => handleSelectTab('market')}
-                currentUser={currentUser}
-                onSwitchUser={handleSwitchUser}
-                tourHighlightSignal={tradeHighlightSignal}
-              />
-            )}
+        {currentTab === 'trades' && (
+          <TradeRoomPage
+            tradeId={activeTradeId}
+            onBackToMarket={() => handleSelectTab('market')}
+            currentUser={currentUser}
+            onSwitchUser={handleSwitchUser}
+            tourHighlightSignal={tradeHighlightSignal}
+          />
+        )}
 
-            {currentTab === 'proof' && (
-              <EvidenceDeskPage
-                onBackToMarket={() => handleSelectTab('market')}
-                tourHighlightSignal={proofHighlightSignal}
-              />
-            )}
-          </>
+        {currentTab === 'proof' && (
+          <EvidenceDeskPage
+            onBackToMarket={() => handleSelectTab('market')}
+            tourHighlightSignal={proofHighlightSignal}
+          />
         )}
       </main>
 

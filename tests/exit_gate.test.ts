@@ -205,5 +205,29 @@ export async function runExitGateTests() {
 
   console.log('✓ Test 11: Prompt sync, >3 MiB rejection, blurry classification, grower auth, sandbox assist & fixture UUID schema verified');
 
-  console.log('✓ All 11 Exit Gate Tests Passed Successfully!\n');
+  // 12. 6-Scenario Simulation Engine & Dynamic Market Dates
+  const {
+    SIMULATION_SCENARIOS,
+    getActiveScenario,
+    getDynamicMarketDates,
+    resetScenarioEngine,
+  } = await import('../lib/simulation/scenarioEngine.ts');
+
+  assert(SIMULATION_SCENARIOS.length === 6, `Expected 6 scenarios, got ${SIMULATION_SCENARIOS.length}`);
+  const dynamicDates = getDynamicMarketDates();
+  assert(dynamicDates.length === 3, 'Expected 3 dynamic market dates');
+  assert(!dynamicDates[0].date.startsWith('2026-10'), `Dynamic date must be relative to current date, got ${dynamicDates[0].date}`);
+
+  for (const idx of [1, 2, 3, 4, 5, 6] as const) {
+    sandboxRepository.loadScenario(idx);
+    const active = getActiveScenario();
+    const market = sandboxRepository.getMarketData(active.produce, dynamicDates[0].date);
+    assert(market.listings.length >= 1, `Scenario ${idx} must populate listings for ${active.produce}`);
+    assert(market.gaps.length >= 1, `Scenario ${idx} must populate deficit gaps for ${active.produce}`);
+  }
+  resetScenarioEngine();
+  sandboxRepository.reset();
+  console.log('✓ Test 12: 6-Scenario Simulation Engine, dynamic market dates, and repository cycling verified');
+
+  console.log('✓ All 12 Exit Gate Tests Passed Successfully!\n');
 }

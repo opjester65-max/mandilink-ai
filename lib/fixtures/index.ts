@@ -118,7 +118,7 @@ export const INITIAL_GRADES: Grade[] = [
     reviewRequired: false,
     latencyMs: 0,
     providerRequestId: 'fixture_seed_001',
-    createdAt: '2026-10-31T05:30:00.000Z',
+    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
   },
 ];
 
@@ -170,6 +170,11 @@ export const INITIAL_LISTINGS: Listing[] = [
   },
 ];
 
+const TODAY_MARKET_DATE = (() => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+})();
+
 // Friday scenario baseline forecast:
 // Estimated demand: 38 kg, planned supply: 14 kg, initial gap: 24 kg
 export const INITIAL_DEFICIT_GAPS: DeficitGap[] = [
@@ -179,7 +184,7 @@ export const INITIAL_DEFICIT_GAPS: DeficitGap[] = [
     storeId: FIXTURE_IDS.storeGulgasht,
     storeName: 'Gulgasht Corner Store',
     produce: 'tomato',
-    date: '2026-10-31',
+    date: TODAY_MARKET_DATE,
     dayOfWeek: 'Friday',
     estimatedDemandKg: 38,
     plannedSupplyKg: 14,
@@ -195,7 +200,7 @@ export const INITIAL_DEFICIT_GAPS: DeficitGap[] = [
     storeId: FIXTURE_IDS.storeGulgasht,
     storeName: 'Gulgasht Corner Store',
     produce: 'spinach',
-    date: '2026-10-31',
+    date: TODAY_MARKET_DATE,
     dayOfWeek: 'Friday',
     estimatedDemandKg: 20,
     plannedSupplyKg: 8,
@@ -211,7 +216,7 @@ export const INITIAL_DEFICIT_GAPS: DeficitGap[] = [
     storeId: '44444444-4444-4444-4444-444444444402',
     storeName: 'Shah Rukn General Store',
     produce: 'guava',
-    date: '2026-10-31',
+    date: TODAY_MARKET_DATE,
     dayOfWeek: 'Friday',
     estimatedDemandKg: 30,
     plannedSupplyKg: 12,

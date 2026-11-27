@@ -9,6 +9,10 @@ import { Agent, ProduceCode } from '../../lib/contracts';
 import { sandboxRepository } from '../../lib/repositories/marketRepository';
 import { FIXTURE_IDS } from '../../lib/fixtures';
 import { recordLiveGeminiTelemetry } from '../../lib/telemetry/sessionTelemetry';
+import {
+  getActiveScenario,
+  subscribeScenario,
+} from '../../lib/simulation/scenarioEngine';
 import { CheckCircle2, ArrowRight } from 'lucide-react';
 
 export default function GrowerDeskPage({
@@ -20,12 +24,25 @@ export default function GrowerDeskPage({
   tourHighlightSignal?: number;
   currentUser?: Agent;
 }) {
-  const [selectedProduce, setSelectedProduce] = useState<ProduceCode>('tomato');
+  const [scenario, setScenario] = useState(() => getActiveScenario());
+  const [selectedProduce, setSelectedProduce] = useState<ProduceCode>(scenario.produce);
   const [gradeReceipt, setGradeReceipt] = useState<any | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [confirmedDescription, setConfirmedDescription] = useState<string>('');
   const [publishSuccess, setPublishSuccess] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+
+  React.useEffect(() => {
+    return subscribeScenario(() => {
+      const next = getActiveScenario();
+      setScenario(next);
+      setSelectedProduce(next.produce);
+      setGradeReceipt(null);
+      setImagePreviewUrl(null);
+      setConfirmedDescription('');
+      setPublishSuccess(null);
+    });
+  }, []);
 
   const handleGradeComplete = (receipt: GradingReceipt, previewUrl?: string | null) => {
     setGradeReceipt(receipt);
@@ -85,7 +102,7 @@ export default function GrowerDeskPage({
       <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-stone-900 tracking-tight">
-            Grower Surplus Desk (Bibi Fatima · Chenab Community Garden)
+            Grower Surplus Desk ({scenario.growerDisplayName})
           </h2>
           <p className="text-xs text-stone-600 mt-0.5">
             Turn perishable harvest into verified retail supply in 3 steps: Snap photo, review Gemini 2.5 Flash grade, publish lot.

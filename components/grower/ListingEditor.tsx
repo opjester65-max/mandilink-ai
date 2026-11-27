@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { ProduceCode } from '../../lib/contracts';
 import { GradingReceipt } from '../../lib/providers/grading';
+import {
+  getActiveScenario,
+  subscribeScenario,
+} from '../../lib/simulation/scenarioEngine';
 import { Sprout, Check, AlertTriangle } from 'lucide-react';
 
 interface ListingEditorProps {
@@ -29,14 +33,30 @@ export function ListingEditor({
   onPublish,
   isPublishing = false,
 }: ListingEditorProps) {
-  const [produce, setProduce] = useState<ProduceCode>(initialProduce);
-  const [availableKg, setAvailableKg] = useState<number>(30); // 30 kg lot
-  const [askPkrKg, setAskPkrKg] = useState<number>(120); // PKR 120/kg
+  const [scenario, setScenario] = useState(() => getActiveScenario());
+  const [produce, setProduce] = useState<ProduceCode>(scenario.produce || initialProduce);
+  const [availableKg, setAvailableKg] = useState<number>(scenario.availableKg);
+  const [askPkrKg, setAskPkrKg] = useState<number>(scenario.askPkrKg);
   const [description, setDescription] = useState<string>(
-    gradeReceipt?.description ||
-      'Morning-picked vine-ripened tomatoes, Grade A certified by local visual inspection. Available for afternoon dispatch.'
+    gradeReceipt?.description || scenario.listingDescriptionEn
   );
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [pickupLat, setPickupLat] = useState<number>(scenario.pickupLat);
+  const [pickupLng, setPickupLng] = useState<number>(scenario.pickupLng);
+
+  React.useEffect(() => {
+    return subscribeScenario(() => {
+      const next = getActiveScenario();
+      setScenario(next);
+      setProduce(next.produce);
+      setAvailableKg(next.availableKg);
+      setAskPkrKg(next.askPkrKg);
+      setPickupLat(next.pickupLat);
+      setPickupLng(next.pickupLng);
+      setDescription(next.listingDescriptionEn);
+      setValidationError(null);
+    });
+  }, []);
 
   React.useEffect(() => {
     if (gradeReceipt) {
@@ -56,9 +76,6 @@ export function ListingEditor({
     }
   }, [gradeReceipt, confirmedDescription]);
 
-  // Multan coordinates (Chenab Greenbelt)
-  const [pickupLat] = useState<number>(30.2455);
-  const [pickupLng] = useState<number>(71.4718);
   const [pickupHours, setPickupHours] = useState<number>(24);
 
   const totalLotPkr = availableKg * askPkrKg;
@@ -88,7 +105,7 @@ export function ListingEditor({
       pickupLat,
       pickupLng,
       pickupUntil,
-      gradeId: gradeReceipt?.gradeId || (gradeReceipt ? '55555555-5555-5555-5555-555555555501' : null),
+      gradeId: gradeReceipt?.gradeId || scenario.gradeId || null,
     });
   };
 
@@ -100,10 +117,10 @@ export function ListingEditor({
             <Sprout className="w-4 h-4 text-emerald-800" />
             <span>Publish Surplus Produce Listing</span>
           </h3>
-          <p className="text-xs text-stone-600 mt-0.5">Bibi Fatima · Chenab Community Garden</p>
+          <p className="text-xs text-stone-600 mt-0.5">{scenario.growerDisplayName}</p>
         </div>
         <span className="text-xs font-mono font-bold text-stone-600 bg-stone-100 px-2 py-0.5 rounded">
-          Idempotent UUID Header Enforced
+          {scenario.code}
         </span>
       </div>
 

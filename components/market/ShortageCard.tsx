@@ -229,20 +229,56 @@ export function ShortageCard({ gap, isHighlighted = false, onSelectAction }: Sho
 
             {/* Hand Calculation Audit Breakdown */}
             <div className="p-3 bg-white rounded-lg border border-stone-200 text-xs font-mono space-y-1.5">
-              <p className="font-bold text-stone-900 font-sans">Snowflake Cortex Code Audit Breakdown:</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-stone-600 text-[11px] pt-1">
-                <p>• Historical Window: <span className="text-stone-900 font-bold">8 matching Fridays strictly earlier</span></p>
-                <p>• Expected Demand: <span className="text-stone-900 font-bold">38,000 g (mean of 8 Fridays)</span></p>
-                <p>• Commercial Planned: <span className="text-stone-900 font-bold">14,000 g (excludes MandiLink)</span></p>
-                <p>• Baseline Deficit: <span className="text-amber-800 font-bold">24,000 g (24.0 kg)</span></p>
-                <p>• Neighborhood Census: <span className="text-stone-900 font-bold">8,400 households</span></p>
-                <p>• Deficit / 1,000 HH: <span className="text-stone-900 font-bold">2.86 kg / 1,000 households</span></p>
+              <p className="font-bold text-stone-900 font-sans">
+                {gap.storeName} — Deficit Math Audit ({gap.dayOfWeek}):
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-stone-600 text-[11px] pt-1 tabular-nums">
+                <p>
+                  • Historical Window:{' '}
+                  <span className="text-stone-900 font-bold">8 matching weekdays prior</span>
+                </p>
+                <p>
+                  • Expected Demand:{' '}
+                  <span className="text-stone-900 font-bold">
+                    {(gap.estimatedDemandKg * 1000).toLocaleString()} g ({gap.estimatedDemandKg} kg)
+                  </span>
+                </p>
+                <p>
+                  • Commercial Planned:{' '}
+                  <span className="text-stone-900 font-bold">
+                    {(gap.plannedSupplyKg * 1000).toLocaleString()} g ({gap.plannedSupplyKg} kg)
+                  </span>
+                </p>
+                <p>
+                  • Baseline Deficit:{' '}
+                  <span className="text-amber-800 font-bold">
+                    {(gap.gapKg * 1000).toLocaleString()} g ({gap.gapKg} kg)
+                  </span>
+                </p>
+                <p>
+                  • Sector:{' '}
+                  <span className="text-stone-900 font-bold">{gap.neighborhoodName}</span>
+                </p>
+                <p>
+                  • Produce Target:{' '}
+                  <span className="text-stone-900 font-bold capitalize">{gap.produce}</span>
+                </p>
               </div>
               <p className="text-[10px] text-stone-400 pt-1 border-t border-stone-150">
-                Source: MULTAN_URBAN_SYNTHETIC_CENSUS_2026 • Verified Snowflake query ID: sf-cortex-001
+                Source: MULTAN_URBAN_SYNTHETIC_CENSUS_2026 • Query ref: {gap.snowflakeReceipt || 'sf-cortex-001'}
               </p>
             </div>
           </div>
+        )}
+
+        {onSelectAction && (
+          <button
+            type="button"
+            onClick={onSelectAction}
+            className="mt-3 w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-800 text-white font-bold text-xs hover:bg-emerald-900 transition-colors cursor-pointer shadow-xs focus-visible:ring-2 focus-visible:ring-emerald-700"
+          >
+            <span>Match &amp; Open Trade Room ({gap.storeName})</span>
+          </button>
         )}
       </div>
     </div>

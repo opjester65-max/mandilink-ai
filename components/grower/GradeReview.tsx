@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { CheckCircle2, AlertTriangle, Award, Edit3 } from 'lucide-react';
 import { GradingReceipt } from '../../lib/providers/grading';
-import { SourceBadge } from '../shared/SourceBadge';
+import {
+  GeminiEngineStatusPill,
+  GeminiProgressSteps,
+} from '../shared/GeminiProgressSteps';
 
 interface GradeReviewProps {
   receipt: GradingReceipt | any | null;
@@ -21,6 +24,21 @@ export function GradeReview({
   const [editableDescription, setEditableDescription] = useState<string>('');
   const [humanApproved, setHumanApproved] = useState<boolean>(false);
   const [isEditing, setIsEditing] = useState<boolean>(false);
+  const [activeStep, setActiveStep] = useState<number>(1);
+
+  React.useEffect(() => {
+    if (!isAnalyzing) {
+      setActiveStep(1);
+      return;
+    }
+    setActiveStep(1);
+    const t2 = setTimeout(() => setActiveStep(2), 280);
+    const t3 = setTimeout(() => setActiveStep(3), 580);
+    return () => {
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [isAnalyzing]);
 
   React.useEffect(() => {
     if (receipt?.description) {
@@ -31,32 +49,8 @@ export function GradeReview({
 
   if (isAnalyzing) {
     return (
-      <div
-        className="bg-white rounded-xl border border-stone-200 p-5 shadow-xs space-y-4 animate-pulse"
-        aria-busy="true"
-        aria-label="Running Gemini 2.5 Flash Vision Grading"
-      >
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-stone-200">
-          <div className="space-y-1.5">
-            <div className="h-4 w-48 bg-stone-200 rounded" />
-            <div className="h-3 w-40 bg-stone-100 rounded" />
-          </div>
-          <div className="h-6 w-20 bg-stone-200 rounded-lg" />
-        </div>
-        <div className="flex items-start gap-4 bg-stone-50 p-3.5 rounded-xl border border-stone-200">
-          <div className="w-16 h-16 bg-stone-200 rounded-lg shrink-0" />
-          <div className="flex-1 space-y-2">
-            <div className="h-4 w-2/3 bg-stone-200 rounded" />
-            <div className="h-3 w-full bg-stone-200 rounded" />
-            <div className="h-3 w-4/5 bg-stone-100 rounded" />
-          </div>
-        </div>
-        <div className="space-y-2">
-          <div className="h-3 w-36 bg-stone-200 rounded" />
-          <div className="h-8 w-full bg-stone-100 rounded-lg" />
-          <div className="h-8 w-full bg-stone-100 rounded-lg" />
-          <div className="h-8 w-full bg-stone-100 rounded-lg" />
-        </div>
+      <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-xs space-y-4">
+        <GeminiProgressSteps activeStep={activeStep} />
       </div>
     );
   }
@@ -75,11 +69,7 @@ export function GradeReview({
   const isGradeA = receipt.visualGrade === 'A';
   const isUncertainOrUnknown = receipt.visualGrade === 'uncertain' || receipt.produce === 'unknown';
   const confidenceScore = receipt.confidenceScore ?? 0;
-  const executionMode =
-    receipt.executionMode === 'Live Gemini API'
-      ? 'Live Gemini API'
-      : 'Simulated (No API Key)';
-  const isLive = executionMode === 'Live Gemini API';
+  const isLive = receipt.executionMode === 'Live Gemini API';
   const suggestedPkr = receipt.suggestedPricePaisaKg
     ? Math.round(receipt.suggestedPricePaisaKg / 100)
     : null;
@@ -98,21 +88,17 @@ export function GradeReview({
     <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-xs space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-200">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-bold text-stone-900 tracking-tight flex items-center gap-2">
-              <Award className="w-4 h-4 text-emerald-800 shrink-0" />
-              <span>AI Quality Verification Certificate</span>
-            </h3>
-            <SourceBadge source={isLive ? 'live' : 'simulated'} />
-          </div>
-          <p className="text-xs text-stone-600 mt-0.5 tabular-nums">
-            {receipt.modelId || 'gemini-2.5-flash'} · {executionMode}
-            {isLive && typeof receipt.latencyMs === 'number' ? ` · ${receipt.latencyMs} ms` : ''}
-            {isLive && receipt.tokenUsage?.totalTokens
-              ? ` · ${receipt.tokenUsage.totalTokens} tokens`
-              : ''}
-          </p>
+        <div className="space-y-1">
+          <h3 className="text-sm font-bold text-stone-900 tracking-tight flex items-center gap-2">
+            <Award className="w-4 h-4 text-emerald-800 shrink-0" />
+            <span>AI Quality Verification Certificate</span>
+          </h3>
+          <GeminiEngineStatusPill
+            isLive={isLive}
+            modelId={receipt.modelId || 'gemini-2.5-flash'}
+            latencyMs={receipt.latencyMs}
+            totalTokens={receipt.tokenUsage?.totalTokens}
+          />
         </div>
         <div
           className={`px-2.5 py-1 rounded-lg font-mono text-xs font-bold tabular-nums ${

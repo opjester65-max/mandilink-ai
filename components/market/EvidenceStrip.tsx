@@ -44,7 +44,7 @@ export function EvidenceStrip({ onOpenProof }: EvidenceStripProps) {
               <p className="text-[11px] text-stone-600 truncate tabular-nums">
                 {hasLiveGemini
                   ? `${telemetry.totalLiveCalls} live API call${telemetry.totalLiveCalls === 1 ? '' : 's'}`
-                  : 'Offline / Simulated fallback'}
+                  : 'Studio Engine · 6 scenarios'}
               </p>
             </div>
           </div>

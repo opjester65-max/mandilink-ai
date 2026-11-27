@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { DeficitGap, Listing, SupplyMatch } from '../../lib/contracts';
-import { MapPin, Navigation, Compass, Layers, Check } from 'lucide-react';
+import { MULTAN_STORE_COORDINATES } from '../../lib/simulation/scenarioEngine';
+import { Navigation, Compass } from 'lucide-react';
 
 interface SupplyMapProps {
   gaps: DeficitGap[];
@@ -29,6 +30,18 @@ function projectToSvg(lat: number, lng: number, width: number = 700, height: num
   return { x: Math.max(20, Math.min(width - 20, x)), y: Math.max(20, Math.min(height - 20, y)) };
 }
 
+function resolveStoreCoords(storeName: string): { lat: number; lng: number } {
+  if (MULTAN_STORE_COORDINATES[storeName]) {
+    return MULTAN_STORE_COORDINATES[storeName];
+  }
+  const matchedKey = Object.keys(MULTAN_STORE_COORDINATES).find((k) =>
+    storeName.toLowerCase().includes(k.split(' ')[0].toLowerCase())
+  );
+  return matchedKey
+    ? MULTAN_STORE_COORDINATES[matchedKey]
+    : { lat: 30.2251, lng: 71.4935 };
+}
+
 export function SupplyMap({
   gaps,
   listings,
@@ -37,24 +50,7 @@ export function SupplyMap({
   onSelectMatch,
   className = '',
 }: SupplyMapProps) {
-  const [activeTooltip, setActiveTooltip] = useState<{
-    title: string;
-    detail: string;
-    x: number;
-    y: number;
-  } | null>(null);
-
   const selectedMatch = matches.find((m) => m.id === selectedMatchId) || matches[0];
-
-  // Key landmarks in Multan for context
-  const landmarks = [
-    { name: 'Chenab River Greenbelt', lat: 30.248, lng: 71.455, type: 'river' },
-    { name: 'Gulgasht Colony', lat: 30.2244, lng: 71.492, type: 'area' },
-    { name: 'Shah Rukn-e-Alam Shrine', lat: 30.198, lng: 71.481, type: 'heritage' },
-    { name: 'Bohar Gate Walled City', lat: 30.197, lng: 71.4725, type: 'walled_city' },
-    { name: 'Multan Cantt', lat: 30.183, lng: 71.442, type: 'area' },
-    { name: 'Bosan Road Highway', lat: 30.235, lng: 71.488, type: 'highway' },
-  ];
 
   return (
     <div className={`bg-stone-50 rounded-xl border border-stone-200 overflow-hidden flex flex-col ${className}`}>
@@ -122,7 +118,6 @@ export function SupplyMap({
             CHENAB RIVER BELT (ORGANIC FARMS)
           </text>
 
-          {/* Main Urban Corridors (Bosan Road, Northern Bypass, Old Bahawalpur Road) */}
           {/* Bosan Road Corridor */}
           <path d="M 280 20 L 450 180 L 490 310" fill="none" stroke="#D8D0BF" strokeWidth="6" strokeLinecap="round" />
           <text x="320" y="90" fill="#8C826F" fontSize="9" fontWeight="600" transform="rotate(40 320 90)">
@@ -146,7 +141,8 @@ export function SupplyMap({
             <g className="route-layer">
               {(() => {
                 const start = projectToSvg(selectedMatch.listing.pickupLat, selectedMatch.listing.pickupLng);
-                const end = projectToSvg(30.2251, 71.4935); // Gulgasht Store coords
+                const storeCoords = resolveStoreCoords(selectedMatch.gap.storeName);
+                const end = projectToSvg(storeCoords.lat, storeCoords.lng);
                 const midX = (start.x + end.x) / 2 + 15;
                 const midY = (start.y + end.y) / 2 - 10;
                 return (
@@ -221,10 +217,7 @@ export function SupplyMap({
               }
             }
             return Array.from(storeMap.values()).map((gap) => {
-              // Gulgasht corner store coords or lookup
-              const coords = gap.storeName.includes('Gulgasht')
-                ? { lat: 30.2251, lng: 71.4935 }
-                : { lat: 30.1925, lng: 71.5034 };
+              const coords = resolveStoreCoords(gap.storeName);
               const pt = projectToSvg(coords.lat, coords.lng);
 
               return (

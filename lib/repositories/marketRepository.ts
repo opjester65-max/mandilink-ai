@@ -18,12 +18,21 @@ import {
   INITIAL_NEIGHBORHOODS,
   INITIAL_STORES,
 } from '../fixtures';
+import {
+  buildScenarioFixtures,
+  getDynamicMarketDates,
+  resetScenarioEngine,
+  setActiveScenarioIndex,
+} from '../simulation/scenarioEngine';
+import { randomUUID } from '../utils/crypto';
 
 export interface MarketState {
   mode: 'sandbox' | 'live';
+  scenarioIndex?: 1 | 2 | 3 | 4 | 5 | 6;
   agents: Agent[];
   stores: Store[];
   listings: Listing[];
+  gaps?: DeficitGap[];
   trades: Trade[];
   offers: Offer[];
   messages: Message[];
@@ -32,32 +41,74 @@ export interface MarketState {
   currentUserAgentId: string; // Active persona in sandbox ('buyerTariq' or 'growerFatima')
 }
 
-const STORAGE_KEY = 'mandilink_sandbox_state_v1';
+const STORAGE_KEY = 'mandilink_sandbox_state_v2';
 
-export function getInitialState(): MarketState {
+export function getInitialState(scenarioIndex: 1 | 2 | 3 | 4 | 5 | 6 = 1): MarketState {
+  if (scenarioIndex === 1) {
+    // Refresh dynamic pickupUntil relative to current time so fixtures never expire
+    const freshListings: Listing[] = INITIAL_LISTINGS.map((l, idx) => ({
+      ...l,
+      pickupUntil: new Date(Date.now() + (36 + idx * 6) * 60 * 60 * 1000).toISOString(),
+    }));
+
+    return {
+      mode: 'sandbox',
+      scenarioIndex: 1,
+      agents: JSON.parse(JSON.stringify(INITIAL_AGENTS)),
+      stores: JSON.parse(JSON.stringify(INITIAL_STORES)),
+      listings: freshListings,
+      gaps: JSON.parse(JSON.stringify(INITIAL_DEFICIT_GAPS)),
+      trades: [],
+      offers: [],
+      messages: [],
+      grades: [
+        {
+          id: FIXTURE_IDS.gradeChenabTomato,
+          growerId: FIXTURE_IDS.growerFatima,
+          imageSha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+          modelId: 'gemini-2.5-flash',
+          produce: 'tomato',
+          locale: 'en-PK',
+          visualGrade: 'A',
+          observations: ['Firmness: prime turgor', 'Color: 94% deep red', 'Skin: intact, no bruises'],
+          description: 'Harvested at dawn along Chenab River greenbelt. Certified Grade A vine tomatoes.',
+          reviewRequired: false,
+          latencyMs: 0,
+          providerRequestId: 'fixture_seed_001',
+          createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+        },
+      ],
+      idempotencyKeys: {},
+      currentUserAgentId: FIXTURE_IDS.buyerTariq,
+    };
+  }
+
+  const built = buildScenarioFixtures(scenarioIndex);
   return {
     mode: 'sandbox',
+    scenarioIndex,
     agents: JSON.parse(JSON.stringify(INITIAL_AGENTS)),
-    stores: JSON.parse(JSON.stringify(INITIAL_STORES)),
-    listings: JSON.parse(JSON.stringify(INITIAL_LISTINGS)),
+    stores: built.stores,
+    listings: built.listings,
+    gaps: built.gaps,
     trades: [],
     offers: [],
     messages: [],
     grades: [
       {
-        id: FIXTURE_IDS.gradeChenabTomato,
+        id: built.scenario.gradeId,
         growerId: FIXTURE_IDS.growerFatima,
         imageSha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
         modelId: 'gemini-2.5-flash',
-        produce: 'tomato',
+        produce: built.scenario.produce,
         locale: 'en-PK',
-        visualGrade: 'A',
-        observations: ['Firmness: prime turgor', 'Color: 94% deep red', 'Skin: intact, no bruises'],
-        description: 'Harvested at dawn along Chenab River greenbelt. Certified Grade A vine tomatoes.',
+        visualGrade: built.scenario.visualGrade,
+        observations: built.scenario.observations,
+        description: built.scenario.listingDescriptionEn,
         reviewRequired: false,
         latencyMs: 0,
-        providerRequestId: 'fixture_seed_001',
-        createdAt: '2026-10-31T05:30:00.000Z',
+        providerRequestId: `scenario_seed_00${scenarioIndex}`,
+        createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
       },
     ],
     idempotencyKeys: {},
@@ -99,9 +150,24 @@ class SandboxRepository {
   }
 
   public reset(): MarketState {
-    const fresh = getInitialState();
+    resetScenarioEngine();
+    const fresh = getInitialState(1);
     this.saveState(fresh);
     return fresh;
+  }
+
+  public loadScenario(scenarioIndex: 1 | 2 | 3 | 4 | 5 | 6): MarketState {
+    const prevPersona = this.getState().currentUserAgentId;
+    setActiveScenarioIndex(scenarioIndex);
+    const fresh = getInitialState(scenarioIndex);
+    fresh.currentUserAgentId = prevPersona;
+    this.saveState(fresh);
+    return fresh;
+  }
+
+  public getActiveScenarioIndex(): 1 | 2 | 3 | 4 | 5 | 6 {
+    const idx = this.getState().scenarioIndex;
+    return idx && idx >= 1 && idx <= 6 ? idx : 1;
   }
 
   public switchActivePersona(agentId: string): void {
@@ -121,16 +187,16 @@ class SandboxRepository {
     return state.agents.find((a) => a.id === agentId) || null;
   }
 
-  public getMarketData(produce: string = 'tomato', date: string = '2026-10-31') {
+  public getMarketData(produce: string = 'tomato', date: string = getDynamicMarketDates()[0].date) {
     const state = this.getState();
     const filteredListings = state.listings.filter(
       (l) => l.produce === produce && (l.status === 'open' || l.availableG > 0)
     );
 
+    const scenarioGaps = state.gaps && state.gaps.length > 0 ? state.gaps : INITIAL_DEFICIT_GAPS;
     // Compute live gap based on trades and listings
-    // Start with baseline Friday scenario
-    const baseGaps: DeficitGap[] = INITIAL_DEFICIT_GAPS.map((baseGap) => {
-      if (baseGap.produce !== produce) return baseGap;
+    const baseGaps: DeficitGap[] = scenarioGaps.map((baseGap) => {
+      if (baseGap.produce !== produce) return { ...baseGap, date };
 
       // Calculate committed inbound (agreed trades) and delivered supply (delivered trades)
       let committedInboundG = 0;
@@ -162,6 +228,7 @@ class SandboxRepository {
 
       return {
         ...baseGap,
+        date,
         committedInboundKg,
         deliveredSupplyKg: deliveredKg,
         gapKg: outstandingGapKg,
@@ -239,7 +306,7 @@ class SandboxRepository {
     const grower = state.agents.find((a) => a.id === growerAgentId);
 
     const newListing: Listing = {
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       growerId: growerAgentId,
       gradeId: params.gradeId || null,
       produce: params.produce,
@@ -275,7 +342,7 @@ class SandboxRepository {
     listingId: string,
     storeId: string,
     initiatorAgentId: string,
-    deliveryDate: string = '2026-10-31'
+    deliveryDate: string = getDynamicMarketDates()[0].date
   ): { tradeId: string; status: 'negotiating'; deliveryDate: string } {
     const state = this.getState();
 
@@ -291,7 +358,7 @@ class SandboxRepository {
       };
     }
 
-    const tradeId = crypto.randomUUID();
+    const tradeId = randomUUID();
     const newTrade: Trade = {
       id: tradeId,
       listingId,
@@ -307,7 +374,7 @@ class SandboxRepository {
     state.trades.unshift(newTrade);
 
     // Initial system greeting message
-    const msgId = crypto.randomUUID();
+    const msgId = randomUUID();
     state.messages.push({
       id: msgId,
       tradeId,
@@ -354,7 +421,7 @@ class SandboxRepository {
     const trade = state.trades.find((t) => t.id === tradeId);
     if (!trade) throw new Error('Trade not found');
 
-    const msgId = crypto.randomUUID();
+    const msgId = randomUUID();
     const createdAt = new Date().toISOString();
     const sender = state.agents.find((a) => a.id === senderId);
 
@@ -393,7 +460,7 @@ class SandboxRepository {
       throw new Error(`Requested ${qtyG / 1000} kg exceeds current available ${listing.availableG / 1000} kg`);
     }
 
-    const offerId = crypto.randomUUID();
+    const offerId = randomUUID();
     const totalPaisa = calculateTotalPaisa(qtyG, pricePaisaKg);
     const createdAt = new Date().toISOString();
     const maker = state.agents.find((a) => a.id === makerId);
@@ -414,7 +481,7 @@ class SandboxRepository {
     state.offers.unshift(offer);
 
     // Auto append notification message in feed
-    const msgId = crypto.randomUUID();
+    const msgId = randomUUID();
     state.messages.push({
       id: msgId,
       tradeId,
@@ -506,7 +573,7 @@ class SandboxRepository {
     const totalPaisa = calculateTotalPaisa(offer.qtyG, offer.pricePaisaKg);
 
     // Auto post confirmation message
-    const msgId = crypto.randomUUID();
+    const msgId = randomUUID();
     state.messages.push({
       id: msgId,
       tradeId,
@@ -579,7 +646,7 @@ class SandboxRepository {
     trade.version += 1;
 
     // Post delivery celebration message
-    const msgId = crypto.randomUUID();
+    const msgId = randomUUID();
     state.messages.push({
       id: msgId,
       tradeId,

@@ -1,8 +1,9 @@
 import React from 'react';
 import { SupplyMatch } from '../../lib/contracts';
+import { SIMULATION_SCENARIOS } from '../../lib/simulation/scenarioEngine';
 import { Money } from '../shared/Money';
 import { Quantity } from '../shared/Quantity';
-import { ArrowRight, Sparkles, Navigation, Clock, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Navigation, Clock, ShieldCheck } from 'lucide-react';
 
 interface MatchListProps {
   matches: SupplyMatch[];
@@ -43,6 +44,10 @@ export function MatchList({
           const isSelected = match.id === selectedMatchId;
           const listing = match.listing;
           const gap = match.gap;
+          const scenarioMatch =
+            SIMULATION_SCENARIOS.find((s) => s.listingId === listing.id) ||
+            SIMULATION_SCENARIOS.find((s) => s.produce === listing.produce);
+          const lotGrade = scenarioMatch?.visualGrade || 'A';
 
           return (
             <div
@@ -71,7 +76,7 @@ export function MatchList({
                     </span>
                     <span className="text-xs text-emerald-900 font-semibold flex items-center gap-1 whitespace-nowrap">
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                      Grade A Verified
+                      Grade {lotGrade} Verified
                     </span>
                     <span className="text-xs text-purple-900 font-mono tabular-nums font-bold whitespace-nowrap">
                       · {match.matchScore}% Match

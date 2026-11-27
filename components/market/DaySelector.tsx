@@ -1,5 +1,6 @@
 import React from 'react';
 import { ProduceCode } from '../../lib/contracts';
+import { getDynamicMarketDates } from '../../lib/simulation/scenarioEngine';
 import { Calendar, Apple } from 'lucide-react';
 
 interface DaySelectorProps {
@@ -17,11 +18,7 @@ export function DaySelector({
   onSelectProduce,
   produceCounts,
 }: DaySelectorProps) {
-  const days = [
-    { date: '2026-10-31', label: 'Friday (Acceptance Baseline)', tag: 'Active Market' },
-    { date: '2026-11-01', label: 'Saturday', tag: 'Weekend Restock' },
-    { date: '2026-11-02', label: 'Sunday', tag: 'Direct Drop' },
-  ];
+  const days = React.useMemo(() => getDynamicMarketDates(), []);
 
   const produceList: { code: ProduceCode; label: string; icon: string }[] = [
     { code: 'tomato', label: 'Tomatoes (Tamatar)', icon: '🍅' },

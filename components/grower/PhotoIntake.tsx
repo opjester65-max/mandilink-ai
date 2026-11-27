@@ -5,6 +5,10 @@ import {
   GradingReceipt,
   MAX_IMAGE_UPLOAD_BYTES,
 } from '../../lib/providers/grading';
+import {
+  getActiveScenario,
+  subscribeScenario,
+} from '../../lib/simulation/scenarioEngine';
 import sampleTomatoImg from '../../src/assets/images/sample_multan_tomatoes_1795725445397.jpg';
 import sampleSpinachImg from '../../src/assets/images/sample_fresh_spinach_1795725446042.jpg';
 import sampleGuavaImg from '../../src/assets/images/sample_blemished_guava_1795725446060.jpg';
@@ -40,6 +44,8 @@ const SAMPLE_FARM_PHOTOS = [
   },
 ];
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export function PhotoIntake({
   produce,
   onGradeComplete,
@@ -47,8 +53,11 @@ export function PhotoIntake({
   tourHighlightSignal = 0,
 }: PhotoIntakeProps) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
-  const [selectedPreview, setSelectedPreview] = useState<string | null>(null);
+  const [activeSampleId, setActiveSampleId] = useState<string | null>(() => getActiveScenario().samplePhotoKey);
+  const [selectedPreview, setSelectedPreview] = useState<string | null>(() => {
+    const key = getActiveScenario().samplePhotoKey;
+    return SAMPLE_FARM_PHOTOS.find((s) => s.id === key)?.url || SAMPLE_FARM_PHOTOS[0].url;
+  });
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [locale, setLocale] = useState<'en-PK' | 'ur-PK'>('en-PK');
   const [isHighlighted, setIsHighlighted] = useState(false);
@@ -60,9 +69,24 @@ export function PhotoIntake({
   };
 
   React.useEffect(() => {
+    const syncScenarioSample = () => {
+      const scenario = getActiveScenario();
+      const sample =
+        SAMPLE_FARM_PHOTOS.find((s) => s.id === scenario.samplePhotoKey) || SAMPLE_FARM_PHOTOS[0];
+      setActiveSampleId(sample.id);
+      setSelectedPreview(sample.url);
+      setSelectedFile(null);
+      setUploadError(null);
+    };
+    return subscribeScenario(syncScenarioSample);
+  }, []);
+
+  React.useEffect(() => {
     if (tourHighlightSignal <= 0) return;
     let cancelled = false;
-    const defaultSample = SAMPLE_FARM_PHOTOS[0];
+    const scenario = getActiveScenario();
+    const defaultSample =
+      SAMPLE_FARM_PHOTOS.find((s) => s.id === scenario.samplePhotoKey) || SAMPLE_FARM_PHOTOS[0];
     setSelectedPreview(defaultSample.url);
     setActiveSampleId(defaultSample.id);
     setUploadError(null);
@@ -104,7 +128,10 @@ export function PhotoIntake({
       const blob = await response.blob();
       const file = new File([blob], sample.filename, { type: blob.type || 'image/jpeg' });
       setSelectedFile(file);
-      const receipt = await gradeProduceFileWithGemini(file, locale);
+      const [receipt] = await Promise.all([
+        gradeProduceFileWithGemini(file, locale),
+        sleep(900),
+      ]);
       onGradeComplete(receipt, sample.url);
     } catch (err: any) {
       setUploadError(err?.message || 'Failed to inspect sample photo. Please retry.');
@@ -122,7 +149,10 @@ export function PhotoIntake({
       }
       updateAnalyzing(true);
       try {
-        const receipt = await gradeProduceFileWithGemini(selectedFile, locale);
+        const [receipt] = await Promise.all([
+          gradeProduceFileWithGemini(selectedFile, locale),
+          sleep(900),
+        ]);
         onGradeComplete(receipt, selectedPreview);
       } catch (err: any) {
         setUploadError(err?.message || 'Unable to grade photo. Check format and size (<= 3 MiB).');
@@ -133,7 +163,8 @@ export function PhotoIntake({
     }
 
     const defaultSample =
-      SAMPLE_FARM_PHOTOS.find((s) => s.id.includes(produce)) || SAMPLE_FARM_PHOTOS[0];
+      SAMPLE_FARM_PHOTOS.find((s) => s.id === activeSampleId || s.id.includes(produce)) ||
+      SAMPLE_FARM_PHOTOS[0];
     await handleAnalyzeSample(defaultSample);
   };
 
@@ -166,7 +197,10 @@ export function PhotoIntake({
 
     updateAnalyzing(true);
     try {
-      const receipt = await gradeProduceFileWithGemini(file, locale);
+      const [receipt] = await Promise.all([
+        gradeProduceFileWithGemini(file, locale),
+        sleep(900),
+      ]);
       onGradeComplete(receipt, URL.createObjectURL(file));
     } catch (err: any) {
       setUploadError(err?.message || 'Image rejected. Ensure it is a valid JPEG, PNG, or WebP under 3 MiB.');

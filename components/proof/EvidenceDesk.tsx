@@ -9,13 +9,19 @@ import {
 import { sandboxRepository } from '../../lib/repositories/marketRepository';
 import { GEMINI_MODEL_ID } from '../../lib/providers/aiSpecs';
 import {
+  getActiveScenario,
+  getDynamicMarketDates,
+  resetScenarioEngine,
+  subscribeScenario,
+} from '../../lib/simulation/scenarioEngine';
+import { GeminiEngineStatusPill } from '../shared/GeminiProgressSteps';
+import {
   ShieldCheck,
   Database,
   Award,
   Copy,
   Check,
   Terminal,
-  AlertTriangle,
   RotateCcw,
 } from 'lucide-react';
 import { SourceBadge } from '../shared/SourceBadge';
@@ -24,6 +30,13 @@ export function EvidenceDesk({ tourHighlightSignal = 0 }: { tourHighlightSignal?
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [resetMessage, setResetMessage] = useState<string | null>(null);
   const [isHighlighted, setIsHighlighted] = useState<boolean>(false);
+  const [scenario, setScenario] = useState(() => getActiveScenario());
+
+  React.useEffect(() => {
+    return subscribeScenario(() => {
+      setScenario(getActiveScenario());
+    });
+  }, []);
 
   React.useEffect(() => {
     if (tourHighlightSignal > 0) {
@@ -41,9 +54,11 @@ export function EvidenceDesk({ tourHighlightSignal = 0 }: { tourHighlightSignal?
     }
   }, [tourHighlightSignal]);
 
+  const todayIso = React.useMemo(() => getDynamicMarketDates()[0].date, []);
+
   const { snowflakeReceipt, buyerProof, growerProof } = React.useMemo(() => {
-    getFixtureGradingReceipt('tomato');
-    const sf = getSnowflakeForecastForDate('2026-10-31', 'tomato');
+    getFixtureGradingReceipt(scenario.produce);
+    const sf = getSnowflakeForecastForDate(todayIso, scenario.produce);
     const buyer = getSolanaAgentProof('33333333-3333-3333-3333-333333333301', 'buyer');
     const grower = getSolanaAgentProof('33333333-3333-3333-3333-333333333302', 'grower');
     recordOnChainFeedback(
@@ -57,7 +72,7 @@ export function EvidenceDesk({ tourHighlightSignal = 0 }: { tourHighlightSignal?
       buyerProof: buyer,
       growerProof: grower,
     };
-  }, []);
+  }, [scenario.produce, todayIso]);
 
   const telemetry = getSessionTelemetry();
   const hasLiveGeminiCalls = telemetry.totalLiveCalls > 0;
@@ -69,10 +84,11 @@ export function EvidenceDesk({ tourHighlightSignal = 0 }: { tourHighlightSignal?
   };
 
   const handleResetPracticeMarket = () => {
+    resetScenarioEngine();
     sandboxRepository.reset();
     resetSessionTelemetry();
     setResetMessage(
-      'Practice market and live API telemetry reset cleanly to deterministic Multan sample fixtures.'
+      'Demo state reset cleanly to Scenario 1 (Ripe Multan Tomatoes) with fresh telemetry counters.'
     );
     setTimeout(() => setResetMessage(null), 4000);
   };
@@ -139,12 +155,17 @@ export function EvidenceDesk({ tourHighlightSignal = 0 }: { tourHighlightSignal?
               className={`p-4 rounded-xl border flex flex-col justify-between space-y-3 ${
                 hasLiveGeminiCalls
                   ? 'border-emerald-300 bg-emerald-50/40'
-                  : 'border-amber-300 bg-amber-50/40'
+                  : 'border-blue-200 bg-blue-50/30'
               }`}
             >
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <SourceBadge source={hasLiveGeminiCalls ? 'live' : 'simulated'} />
+                  <GeminiEngineStatusPill
+                    isLive={hasLiveGeminiCalls}
+                    modelId={GEMINI_MODEL_ID}
+                    latencyMs={telemetry.lastLatencyMs ?? undefined}
+                    totalTokens={telemetry.totalTokens || undefined}
+                  />
                 </div>
                 <h4 className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
                   <Award className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -178,7 +199,7 @@ export function EvidenceDesk({ tourHighlightSignal = 0 }: { tourHighlightSignal?
               <div className="pt-2 border-t border-stone-200/80 text-[10px] text-stone-700 font-medium">
                 {hasLiveGeminiCalls
                   ? 'Provenance: Real server-side @google/genai network calls observed in this session'
-                  : 'Provenance: Simulated offline fallback active until a valid GEMINI_API_KEY completes a call'}
+                  : 'Provenance: Studio Engine 6-scenario deterministic simulation active'}
               </div>
             </div>
 
@@ -203,10 +224,13 @@ export function EvidenceDesk({ tourHighlightSignal = 0 }: { tourHighlightSignal?
                     </span>
                   </p>
                   <p className="text-stone-600">
-                    deficit: <span className="text-amber-800 font-bold">24 kg (Friday gap)</span>
+                    deficit:{' '}
+                    <span className="text-amber-800 font-bold">
+                      {scenario.gapKg} kg ({scenario.dayOfWeekLabel})
+                    </span>
                   </p>
                   <p className="text-stone-600">
-                    method: <span className="text-stone-900 font-semibold">8 preceding Fridays</span>
+                    method: <span className="text-stone-900 font-semibold">8 matching weekdays</span>
                   </p>
                 </div>
               </div>
@@ -251,33 +275,33 @@ export function EvidenceDesk({ tourHighlightSignal = 0 }: { tourHighlightSignal?
               </div>
             </div>
 
-            {/* CARD 4: Postgres / Supabase */}
-            <div className="p-4 rounded-xl border border-amber-300 bg-amber-50/40 flex flex-col justify-between space-y-3">
+            {/* CARD 4: Local State Store */}
+            <div className="p-4 rounded-xl border border-stone-200 bg-stone-50/70 flex flex-col justify-between space-y-3">
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <SourceBadge source="simulated" />
                 </div>
                 <h4 className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-                  <span>Live Postgres / Supabase</span>
+                  <Database className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>Market State Engine</span>
                 </h4>
                 <p className="text-[11px] text-stone-600 mt-1">
-                  Optional external DB credentials omitted in demo mode; Practice Market uses isolated local storage cleanly.
+                  Self-contained browser &amp; server repository persists all 6 scenarios, offers, and trades with zero external DB setup required.
                 </p>
-                <div className="mt-2.5 bg-white p-2 rounded border border-amber-200 text-[10px] font-mono space-y-0.5">
+                <div className="mt-2.5 bg-white p-2 rounded border border-stone-200 text-[10px] font-mono space-y-0.5">
                   <p className="text-stone-600">
-                    status: <span className="text-amber-800 font-bold">Not Configured</span>
+                    scenario: <span className="text-emerald-800 font-bold">{scenario.code}</span>
                   </p>
                   <p className="text-stone-600">
                     sandbox: <span className="text-emerald-800 font-bold">Isolated &amp; Active</span>
                   </p>
                   <p className="text-stone-600">
-                    circuit_breaker: <span className="text-stone-900 font-semibold">Typed 503 Guard</span>
+                    idempotency: <span className="text-stone-900 font-semibold">UUID Lock Ready</span>
                   </p>
                 </div>
               </div>
-              <div className="pt-2 border-t border-amber-200 text-[10px] text-amber-950 font-medium">
-                Provenance: Simulated in-browser practice store
+              <div className="pt-2 border-t border-stone-200 text-[10px] text-stone-700 font-medium">
+                Provenance: Isolated local market store
               </div>
             </div>
           </div>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Store, Sprout, Handshake, ShieldCheck, RefreshCw, UserCheck, Sparkles } from 'lucide-react';
-import { SourceBadge } from '../shared/SourceBadge';
+import { GeminiEngineStatusPill } from '../shared/GeminiProgressSteps';
 import { Agent } from '../../lib/contracts';
 
 interface TopNavProps {
@@ -13,6 +13,7 @@ interface TopNavProps {
   onResetSandbox?: () => void;
   onOpenArchitectureSpecs: () => void;
   activeTradeCount?: number;
+  hasLiveGemini?: boolean;
 }
 
 export function TopNav({
@@ -25,13 +26,14 @@ export function TopNav({
   onResetSandbox,
   onOpenArchitectureSpecs,
   activeTradeCount = 0,
+  hasLiveGemini = false,
 }: TopNavProps) {
   return (
     <header className="sticky top-0 z-40 bg-[#FAF7F2]/95 border-b border-stone-200/90 shadow-2xs backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
           {/* Logo, Mode Indicator & Reset */}
-          <div className="flex items-center gap-2 w-full xl:w-auto justify-between shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto justify-between shrink-0">
             <button
               type="button"
               onClick={() => onSelectTab('market')}
@@ -62,17 +64,17 @@ export function TopNav({
                 type="button"
                 onClick={() => onToggleMode(mode === 'sandbox' ? 'live' : 'sandbox')}
                 className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 rounded-full shrink-0 min-h-[44px] sm:min-h-[36px] inline-flex items-center"
-                title="Toggle between Practice Market Sandbox and Live Workspace"
+                title="Gemini 2.5 Flash Engine Mode"
               >
-                <SourceBadge source={mode === 'sandbox' ? 'sandbox' : 'live'} />
+                <GeminiEngineStatusPill isLive={hasLiveGemini} />
               </button>
 
-              {mode === 'sandbox' && onResetSandbox && (
+              {onResetSandbox && (
                 <button
                   type="button"
                   onClick={onResetSandbox}
-                  title="Reset practice market to clean initial Friday scenario"
-                  aria-label="Reset practice market"
+                  title="Reset Demo State"
+                  aria-label="Reset Demo State"
                   className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center text-stone-600 hover:text-stone-900 hover:bg-stone-200/70 rounded-lg transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
                 >
                   <RefreshCw className="w-4 h-4" />

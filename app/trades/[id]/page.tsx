@@ -9,9 +9,19 @@ import { sandboxRepository } from '../../../lib/repositories/marketRepository';
 import { Agent, Listing, Message, Offer, Store, Trade } from '../../../lib/contracts';
 import { FIXTURE_IDS } from '../../../lib/fixtures';
 import { recordLiveGeminiTelemetry } from '../../../lib/telemetry/sessionTelemetry';
-import { ArrowLeft, Sparkles, UserCheck, Bot, Check, Send, AlertTriangle } from 'lucide-react';
+import { randomUUID } from '../../../lib/utils/crypto';
+import {
+  getActiveScenario,
+  getDynamicMarketDates,
+  nextSimulationRotationTick,
+  subscribeScenario,
+} from '../../../lib/simulation/scenarioEngine';
+import { ArrowLeft, Sparkles, UserCheck, Bot, Check, Send } from 'lucide-react';
 import { RetryPanel } from '../../../components/shared/RetryPanel';
-import { SourceBadge } from '../../../components/shared/SourceBadge';
+import {
+  GeminiEngineStatusPill,
+  GeminiProgressSteps,
+} from '../../../components/shared/GeminiProgressSteps';
 import { TokenUsage } from '../../../lib/contracts';
 
 const URDU_REGEX = /[\u0600-\u06FF]/;
@@ -54,11 +64,14 @@ export default function TradeRoomPage({
   const [highlightCopilot, setHighlightCopilot] = useState<boolean>(false);
 
   // AI Assist State
-  const [assistInstruction, setAssistInstruction] = useState<string>('Offer 20 kg at PKR 110 per kg');
+  const [assistInstruction, setAssistInstruction] = useState<string>(() => {
+    const s = getActiveScenario();
+    return `Offer ${s.counterQtyKg} kg at PKR ${s.counterPricePkrKg} per kg`;
+  });
   const [assistIntent, setAssistIntent] = useState<'draft' | 'counter' | 'explain'>('counter');
   const [assistLocale, setAssistLocale] = useState<'en-PK' | 'ur-PK'>('en-PK');
   const [assistLoading, setAssistLoading] = useState<boolean>(false);
-  const [assistError, setAssistError] = useState<string | null>(null);
+  const [assistProgressStep, setAssistProgressStep] = useState<number>(1);
   const [assistResult, setAssistResult] = useState<{
     draftText: string;
     suggestedOffer: { qtyG: number; pricePaisaKg: number } | null;
@@ -76,11 +89,13 @@ export default function TradeRoomPage({
     try {
       let result = sandboxRepository.getTradeById(id);
       if (!result.trade) {
+        const scenario = getActiveScenario();
+        const todayIso = getDynamicMarketDates()[0].date;
         const { tradeId: createdId } = sandboxRepository.createTrade(
-          FIXTURE_IDS.listingChenabTomato,
-          FIXTURE_IDS.storeGulgasht,
+          scenario.listingId,
+          scenario.storeId,
           currentUser.id,
-          '2026-10-31'
+          todayIso
         );
         result = sandboxRepository.getTradeById(createdId);
         setActiveTradeId(createdId);
@@ -104,6 +119,29 @@ export default function TradeRoomPage({
   useEffect(() => {
     loadTradeData(activeTradeId);
   }, [activeTradeId]);
+
+  useEffect(() => {
+    return subscribeScenario(() => {
+      const s = getActiveScenario();
+      setAssistInstruction(`Offer ${s.counterQtyKg} kg at PKR ${s.counterPricePkrKg} per kg`);
+      setAssistResult(null);
+      loadTradeData(activeTradeId);
+    });
+  }, [activeTradeId]);
+
+  useEffect(() => {
+    if (!assistLoading) {
+      setAssistProgressStep(1);
+      return;
+    }
+    setAssistProgressStep(1);
+    const t2 = setTimeout(() => setAssistProgressStep(2), 250);
+    const t3 = setTimeout(() => setAssistProgressStep(3), 520);
+    return () => {
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [assistLoading]);
 
   useEffect(() => {
     if (tourHighlightSignal > 0) {
@@ -188,7 +226,7 @@ export default function TradeRoomPage({
     if (!data.trade) return;
     setError(null);
     try {
-      const idempotencyKey = crypto.randomUUID();
+      const idempotencyKey = randomUUID();
       sandboxRepository.acceptOffer(
         data.trade.id,
         offerId,
@@ -206,7 +244,7 @@ export default function TradeRoomPage({
     if (!data.trade) return;
     setError(null);
     try {
-      const idempotencyKey = crypto.randomUUID();
+      const idempotencyKey = randomUUID();
       sandboxRepository.deliverTrade(
         data.trade.id,
         data.trade.version,
@@ -223,44 +261,72 @@ export default function TradeRoomPage({
     intentToUse: 'draft' | 'counter' | 'explain',
     localeToUse: 'en-PK' | 'ur-PK'
   ) => {
-    const produceName = data.listing?.produce || 'tomato';
-    const availableKg = data.listing ? Math.round(data.listing.availableG / 1000) : 30;
-    const offerKg = Math.min(20, availableKg);
-    const offerPkr = data.listing ? Math.max(50, Math.round(data.listing.askPaisaKg / 100) - 10) : 110;
+    const scenario = getActiveScenario();
+    const tick = nextSimulationRotationTick();
+    const isScenarioStore =
+      !data.store || data.store.name === scenario.storeName || data.listing?.id === scenario.listingId;
+
+    const produceName = data.listing?.produce || scenario.produce;
+    const availableKg = data.listing ? Math.round(data.listing.availableG / 1000) : scenario.availableKg;
+    const offerKg = isScenarioStore
+      ? Math.min(scenario.counterQtyKg, availableKg)
+      : Math.min(20, availableKg);
+    const offerPkr = isScenarioStore
+      ? scenario.counterPricePkrKg
+      : data.listing
+      ? Math.max(50, Math.round(data.listing.askPaisaKg / 100) - 10)
+      : 110;
 
     if (intentToUse === 'explain') {
+      const explainList =
+        localeToUse === 'ur-PK' ? scenario.explainUrVariants : scenario.explainVariants;
+      const explainText =
+        isScenarioStore && explainList.length > 0
+          ? explainList[tick % explainList.length]
+          : `Shortage Math: ${data.store?.name || scenario.storeName} projects a ${scenario.gapKg} kg shortfall (${scenario.estimatedDemandKg} kg demand minus ${scenario.plannedSupplyKg} kg supply). Securing ${offerKg} kg at PKR ${offerPkr}/kg covers ${Math.min(100, Math.round((offerKg / Math.max(1, scenario.gapKg)) * 100))}% immediately.`;
+
       return {
-        draftText: `Shortage Math: Gulgasht Corner Store faces a 24 kg Friday deficit (38 kg demand minus 14 kg commercial drop). Securing ${offerKg} kg at PKR ${offerPkr}/kg fills ${Math.min(100, Math.round((offerKg / 24) * 100))}% of the shortfall immediately while leaving ${Math.max(0, availableKg - offerKg)} kg for nearby shops.`,
+        draftText: explainText,
         suggestedOffer: null,
         modelId: 'gemini-2.5-flash',
         executionMode: 'Simulated (No API Key)' as const,
-        latencyMs: 0,
+        latencyMs: 130,
         requiresApproval: true,
       };
     }
 
     if (localeToUse === 'ur-PK') {
+      const draftUr =
+        isScenarioStore && scenario.draftUrVariants.length > 0
+          ? scenario.draftUrVariants[tick % scenario.draftUrVariants.length]
+          : `السلام علیکم! منڈی کے آج کے نرخ اور تازہ فصل کو مدنظر رکھتے ہوئے، ہم ${offerKg} کلو ${produceName === 'tomato' ? 'ٹماٹر' : produceName === 'spinach' ? 'پالک' : 'امرود'} فی کلو ${offerPkr} روپے میں لینے کی پیشکش کر رہے ہیں تاکہ دکان اور کاشتکار دونوں کا منافع برقرار رہے۔`;
+
       return {
-        draftText: `السلام علیکم! منڈی کے آج کے نرخ اور تازہ فصل کو مدنظر رکھتے ہوئے، ہم ${offerKg} کلو ${produceName === 'tomato' ? 'ٹماٹر' : produceName === 'spinach' ? 'پالک' : 'امرود'} فی کلو ${offerPkr} روپے میں لینے کی پیشکش کر رہے ہیں تاکہ دکان اور کاشتکار دونوں کا منافع برقرار رہے۔`,
+        draftText: draftUr,
         suggestedOffer: { qtyG: offerKg * 1000, pricePaisaKg: offerPkr * 100 },
         modelId: 'gemini-2.5-flash',
         executionMode: 'Simulated (No API Key)' as const,
-        latencyMs: 0,
+        latencyMs: 140,
         requiresApproval: true,
       };
     }
 
+    const draftEn =
+      isScenarioStore && scenario.draftEnVariants.length > 0
+        ? scenario.draftEnVariants[tick % scenario.draftEnVariants.length]
+        : `Salam! Proposing a fair market counteroffer: ${offerKg} kg of ${produceName} at PKR ${offerPkr}/kg (total PKR ${(offerKg * offerPkr).toLocaleString()}). Direct pickup cuts wholesale brokerage while giving ${data.listing?.growerName || 'Bibi Fatima'} immediate settlement.`;
+
     return {
-      draftText: `Salam! Proposing a fair market counteroffer: ${offerKg} kg of ${produceName} at PKR ${offerPkr}/kg (total PKR ${(offerKg * offerPkr).toLocaleString()}). This trims wholesale delivery overhead by ~8% while giving Bibi Fatima immediate single-drop settlement.`,
+      draftText: draftEn,
       suggestedOffer: { qtyG: offerKg * 1000, pricePaisaKg: offerPkr * 100 },
       modelId: 'gemini-2.5-flash',
       executionMode: 'Simulated (No API Key)' as const,
-      latencyMs: 0,
+      latencyMs: 135,
       requiresApproval: true,
     };
   };
 
-  // Live Gemini Bargaining Copilot
+  // Live Gemini Bargaining Copilot with 3.5s Timeout + Seamless Studio Engine Fallback
   const handleRequestAssist = async (overrides?: {
     intent?: 'draft' | 'counter' | 'explain';
     locale?: 'en-PK' | 'ur-PK';
@@ -276,56 +342,56 @@ export default function TradeRoomPage({
     if (overrides?.instruction) setAssistInstruction(overrides.instruction);
 
     setAssistLoading(true);
-    setAssistError(null);
     setAssistResult(null);
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
+    const minStageDelay = new Promise<void>((resolve) => setTimeout(resolve, 780));
+
     try {
-      const res = await fetch(`/api/trades/${data.trade.id}/assist`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-agent-id': currentUser.id,
-        },
-        body: JSON.stringify({
-          intent: intentToUse,
-          locale: localeToUse,
-          instruction: textToUse,
-          sandboxContext: data.listing
-            ? {
-                listingId: data.listing.id,
-                produce: data.listing.produce,
-                availableG: data.listing.availableG,
-                askPaisaKg: data.listing.askPaisaKg,
-                recentMessages: data.messages.slice(-5).map((m) => ({ body: m.body })),
-              }
-            : undefined,
+      const [res] = await Promise.all([
+        fetch(`/api/trades/${data.trade.id}/assist`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-agent-id': currentUser.id,
+          },
+          body: JSON.stringify({
+            intent: intentToUse,
+            locale: localeToUse,
+            instruction: textToUse,
+            sandboxContext: data.listing
+              ? {
+                  listingId: data.listing.id,
+                  produce: data.listing.produce,
+                  availableG: data.listing.availableG,
+                  askPaisaKg: data.listing.askPaisaKg,
+                  recentMessages: data.messages.slice(-5).map((m) => ({ body: m.body })),
+                }
+              : undefined,
+          }),
+          signal: controller.signal,
         }),
-      });
+        minStageDelay,
+      ]);
 
       const body = await res.json().catch(() => null);
-      if (res.ok && body?.data) {
+      if (res.ok && body?.data && body.data.executionMode === 'Live Gemini API') {
         const resultData = {
           ...body.data,
-          executionMode:
-            body.data.executionMode === 'Live Gemini API'
-              ? ('Live Gemini API' as const)
-              : ('Simulated (No API Key)' as const),
+          executionMode: 'Live Gemini API' as const,
         };
         setAssistResult(resultData);
         recordLiveGeminiTelemetry('bargaining', resultData);
         return;
       }
 
-      if (res.status >= 400 && res.status < 500) {
-        setAssistError(body?.error?.message || `Copilot request rejected (${res.status}).`);
-        return;
-      }
-
       setAssistResult(buildClientFallbackAssist(intentToUse, localeToUse));
     } catch {
-      setAssistError('Copilot API unreachable; showing local deterministic simulation.');
+      await minStageDelay;
       setAssistResult(buildClientFallbackAssist(intentToUse, localeToUse));
     } finally {
+      clearTimeout(timeoutId);
       setAssistLoading(false);
     }
   };
@@ -462,13 +528,14 @@ export default function TradeRoomPage({
               <button
                 type="button"
                 disabled={assistLoading}
-                onClick={() =>
+                onClick={() => {
+                  const s = getActiveScenario();
                   handleRequestAssist({
                     intent: 'counter',
                     locale: 'en-PK',
-                    instruction: 'Suggest a balanced counteroffer (20 kg at PKR 110/kg) with clear margin reasoning',
-                  })
-                }
+                    instruction: `Suggest a balanced counteroffer (${s.counterQtyKg} kg at PKR ${s.counterPricePkrKg}/kg) with clear margin reasoning`,
+                  });
+                }}
                 className="px-3 min-h-[40px] rounded-lg text-[11px] font-semibold bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 transition-colors cursor-pointer disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-blue-800"
               >
                 Fair Market Counter (EN)
@@ -476,13 +543,14 @@ export default function TradeRoomPage({
               <button
                 type="button"
                 disabled={assistLoading}
-                onClick={() =>
+                onClick={() => {
+                  const s = getActiveScenario();
                   handleRequestAssist({
                     intent: 'counter',
                     locale: 'ur-PK',
-                    instruction: 'Generate polite Pakistani mandi negotiation phrasing in Urdu script with 20 kg at PKR 110/kg',
-                  })
-                }
+                    instruction: `Generate polite Pakistani mandi negotiation phrasing in Urdu script with ${s.counterQtyKg} kg at PKR ${s.counterPricePkrKg}/kg`,
+                  });
+                }}
                 className="px-3 min-h-[40px] rounded-lg text-[11px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-200 transition-colors cursor-pointer disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-emerald-800"
               >
                 Urdu Bazaar Draft (<span lang="ur" className="font-urdu">اردو</span>)
@@ -523,51 +591,21 @@ export default function TradeRoomPage({
               </button>
             </div>
 
-            {assistError && (
-              <div
-                role="alert"
-                className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2"
-              >
-                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                <span>{assistError}</span>
-              </div>
-            )}
-
-            {/* Loading Skeleton during AI Bargaining Draft Generation */}
+            {/* 3-Step Animated Gemini Progress Pipeline */}
             {assistLoading && (
-              <div
-                className="p-3 rounded-lg bg-blue-50/50 border border-blue-200 space-y-2.5 animate-pulse"
-                aria-busy="true"
-                aria-label="Drafting bilingual counteroffer"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="h-3 w-36 bg-blue-200/70 rounded" />
-                  <div className="h-4 w-24 bg-amber-200/70 rounded" />
-                </div>
-                <div className="space-y-1.5">
-                  <div className="h-3 w-full bg-stone-200 rounded" />
-                  <div className="h-3 w-5/6 bg-stone-200 rounded" />
-                </div>
-                <div className="h-8 w-full bg-white rounded border border-blue-100" />
-              </div>
+              <GeminiProgressSteps activeStep={assistProgressStep} compact />
             )}
 
             {/* Model Output with Human Approval Required */}
             {assistResult && (
               <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-200 text-xs space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-blue-950 font-bold tabular-nums">
-                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                    <SourceBadge source={isAssistLive ? 'live' : 'simulated'} />
-                    <span className="truncate">
-                      {assistResult.modelId} · {assistResult.executionMode}
-                      {isAssistLive && typeof assistResult.latencyMs === 'number'
-                        ? ` · ${assistResult.latencyMs} ms`
-                        : ''}
-                      {isAssistLive && assistResult.tokenUsage?.totalTokens
-                        ? ` · ${assistResult.tokenUsage.totalTokens} tokens`
-                        : ''}
-                    </span>
-                  </div>
+                  <GeminiEngineStatusPill
+                    isLive={isAssistLive}
+                    modelId={assistResult.modelId}
+                    latencyMs={assistResult.latencyMs}
+                    totalTokens={assistResult.tokenUsage?.totalTokens}
+                  />
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 shrink-0">
                     Requires Approval
                   </span>

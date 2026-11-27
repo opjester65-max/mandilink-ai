@@ -10,6 +10,11 @@ import { StrategistCard } from '../components/market/StrategistCard';
 import { DeficitGap, Listing, ProduceCode, SupplyMatch } from '../lib/contracts';
 import { sandboxRepository } from '../lib/repositories/marketRepository';
 import { matchSupplyWithDeficits } from '../lib/matching';
+import {
+  getActiveScenario,
+  getDynamicMarketDates,
+  subscribeScenario,
+} from '../lib/simulation/scenarioEngine';
 
 export default function MarketBoardPage({
   onNavigateTab,
@@ -20,8 +25,9 @@ export default function MarketBoardPage({
   onOpenTrade?: (tradeId: string) => void;
   tourHighlightSignal?: number;
 }) {
-  const [selectedDate, setSelectedDate] = useState<string>('2026-10-31');
-  const [selectedProduce, setSelectedProduce] = useState<ProduceCode>('tomato');
+  const defaultDate = React.useMemo(() => getDynamicMarketDates()[0].date, []);
+  const [selectedDate, setSelectedDate] = useState<string>(defaultDate);
+  const [selectedProduce, setSelectedProduce] = useState<ProduceCode>(() => getActiveScenario().produce);
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [highlightShortage, setHighlightShortage] = useState<boolean>(false);
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
@@ -41,8 +47,8 @@ export default function MarketBoardPage({
     matches: [],
   });
 
-  const refreshData = () => {
-    const data = sandboxRepository.getMarketData(selectedProduce, selectedDate);
+  const refreshData = (produceToLoad: ProduceCode = selectedProduce, dateToLoad: string = selectedDate) => {
+    const data = sandboxRepository.getMarketData(produceToLoad, dateToLoad);
     const matches = matchSupplyWithDeficits(data.listings, data.gaps);
     setMarketData({
       listings: data.listings,
@@ -50,24 +56,39 @@ export default function MarketBoardPage({
       matches,
     });
     setProduceCounts({
-      tomato: sandboxRepository.getMarketData('tomato', selectedDate).listings.length,
-      spinach: sandboxRepository.getMarketData('spinach', selectedDate).listings.length,
-      guava: sandboxRepository.getMarketData('guava', selectedDate).listings.length,
+      tomato: sandboxRepository.getMarketData('tomato', dateToLoad).listings.length,
+      spinach: sandboxRepository.getMarketData('spinach', dateToLoad).listings.length,
+      guava: sandboxRepository.getMarketData('guava', dateToLoad).listings.length,
     });
-    if (matches.length > 0 && (!selectedMatchId || !matches.some((m) => m.id === selectedMatchId))) {
-      setSelectedMatchId(matches[0].id);
+    if (matches.length > 0) {
+      setSelectedMatchId((prev) =>
+        prev && matches.some((m) => m.id === prev) ? prev : matches[0].id
+      );
+    } else {
+      setSelectedMatchId(null);
     }
     setIsLoaded(true);
   };
 
   useEffect(() => {
-    refreshData();
+    refreshData(selectedProduce, selectedDate);
   }, [selectedDate, selectedProduce]);
 
   useEffect(() => {
+    return subscribeScenario(() => {
+      const nextScenario = getActiveScenario();
+      setSelectedDate(defaultDate);
+      setSelectedProduce(nextScenario.produce);
+      setSelectedMatchId(null);
+      refreshData(nextScenario.produce, defaultDate);
+    });
+  }, [defaultDate]);
+
+  useEffect(() => {
     if (tourHighlightSignal > 0) {
-      setSelectedDate('2026-10-31');
-      setSelectedProduce('tomato');
+      const active = getActiveScenario();
+      setSelectedDate(defaultDate);
+      setSelectedProduce(active.produce);
       setHighlightShortage(true);
       const scrollTimer = setTimeout(() => {
         document
@@ -80,11 +101,16 @@ export default function MarketBoardPage({
         clearTimeout(highlightTimer);
       };
     }
-  }, [tourHighlightSignal]);
+  }, [tourHighlightSignal, defaultDate]);
 
   const handleStartTrade = (listingId: string, storeId: string) => {
     const currentUser = sandboxRepository.getCurrentUserAgent();
-    const { tradeId } = sandboxRepository.createTrade(listingId, storeId, currentUser.id);
+    const { tradeId } = sandboxRepository.createTrade(
+      listingId,
+      storeId,
+      currentUser.id,
+      selectedDate
+    );
     if (onOpenTrade) {
       onOpenTrade(tradeId);
     } else if (onNavigateTab) {
